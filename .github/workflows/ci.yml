@@ -1,0 +1,65 @@
+name: CI - Sales Forecasting Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # Réentraînement automatique programmé : ici tous les lundis à 6h UTC.
+  # En entreprise, c'est exactement ce mécanisme qui garde un modèle à jour
+  # sans intervention manuelle.
+  schedule:
+    - cron: "0 6 * * 1"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt
+
+      - name: Générer les données
+        run: python data/generate_sales_data.py
+
+      - name: Entraîner le modèle
+        run: |
+          cd src
+          python train_forecast.py
+
+      - name: Détecter les anomalies
+        run: |
+          cd src
+          python anomaly.py
+
+      - name: Exporter pour Power BI / Tableau
+        run: |
+          cd src
+          python export_for_bi.py
+
+      - name: Générer les données du dashboard web
+        run: |
+          cd src
+          python export_dashboard_json.py
+
+      - name: Lancer les tests
+        run: pytest tests/ -v
+
+      - name: Sauvegarder le modèle entraîné (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: trained-model
+          path: models/
+
+  docker-build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier que l'image Docker se construit
+        run: docker build -t sales-forecast-api:ci .

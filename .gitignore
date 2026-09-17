@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/sales.csv
+models/*.pkl
+models/*.json
+models/*.db
+models/*.csv
+dashboard/data.json
+.DS_Store

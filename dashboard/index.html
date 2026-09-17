@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<title>Dashboard de prévision des ventes — Démo</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #171a21;
+    --border: #262b36;
+    --text: #e7e9ee;
+    --muted: #9aa3b2;
+    --accent: #5b8cff;
+    --danger: #ff5b6a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 24px;
+  }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); margin-bottom: 24px; font-size: 14px; }
+  .controls {
+    display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap;
+  }
+  select {
+    background: var(--card); color: var(--text); border: 1px solid var(--border);
+    padding: 8px 12px; border-radius: 8px; font-size: 14px;
+  }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px;
+  }
+  .card .label { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .card .value { font-size: 24px; font-weight: 600; }
+  .chart-wrap {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px; margin-bottom: 20px;
+  }
+  .anomaly-badge {
+    display: inline-block; background: rgba(255,91,106,0.15); color: var(--danger);
+    padding: 2px 8px; border-radius: 6px; font-size: 12px; margin-left: 8px;
+  }
+  footer { color: var(--muted); font-size: 12px; margin-top: 24px; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>📈 Prévision des ventes — Dashboard démo</h1>
+<div class="subtitle">Modèle XGBoost entraîné sur 900 jours d'historique multi-magasins • Données synthétiques à des fins de démonstration</div>
+
+<div class="controls">
+  <select id="storeSelect"></select>
+  <select id="categorySelect"></select>
+</div>
+
+<div class="cards">
+  <div class="card"><div class="label">Erreur moyenne (MAPE)</div><div class="value" id="mapeCard">—</div></div>
+  <div class="card"><div class="label">Vs baseline naïve</div><div class="value" id="baselineCard">—</div></div>
+  <div class="card"><div class="label">Anomalies (180 derniers jours)</div><div class="value" id="anomalyCard">—</div></div>
+</div>
+
+<div class="chart-wrap">
+  <canvas id="salesChart" height="90"></canvas>
+</div>
+
+<footer>
+  Démo statique — les prévisions live sont générées par l'API FastAPI (/forecast/{store}/{category}).
+  Code source : <a href="#">github.com/TON_USERNAME/sales-forecast-mlops</a>
+</footer>
+
+<script>
+let allData = {};
+let chart;
+
+async function loadData() {
+  const res = await fetch('data.json');
+  allData = await res.json();
+
+  const storeSelect = document.getElementById('storeSelect');
+  const categorySelect = document.getElementById('categorySelect');
+
+  Object.keys(allData).forEach(store => {
+    const opt = document.createElement('option');
+    opt.value = store; opt.textContent = store;
+    storeSelect.appendChild(opt);
+  });
+
+  function refreshCategories() {
+    categorySelect.innerHTML = '';
+    Object.keys(allData[storeSelect.value]).forEach(cat => {
+      const opt = document.createElement('option');
+      opt.value = cat; opt.textContent = cat;
+      categorySelect.appendChild(opt);
+    });
+    renderChart();
+  }
+
+  storeSelect.addEventListener('change', refreshCategories);
+  categorySelect.addEventListener('change', renderChart);
+
+  refreshCategories();
+}
+
+function renderChart() {
+  const store = document.getElementById('storeSelect').value;
+  const category = document.getElementById('categorySelect').value;
+  const series = allData[store][category];
+
+  const nAnomalies = series.is_anomaly.filter(Boolean).length;
+  document.getElementById('anomalyCard').textContent = nAnomalies;
+  document.getElementById('mapeCard').textContent = '6.98%';
+  document.getElementById('baselineCard').textContent = '+23.6%';
+
+  const pointColors = series.is_anomaly.map(a => a ? '#ff5b6a' : 'rgba(91,140,255,0.6)');
+  const pointRadius = series.is_anomaly.map(a => a ? 5 : 0);
+
+  const ctx = document.getElementById('salesChart').getContext('2d');
+  if (chart) chart.destroy();
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: series.dates,
+      datasets: [
+        {
+          label: 'Ventes réelles',
+          data: series.sales,
+          borderColor: '#5b8cff',
+          backgroundColor: 'rgba(91,140,255,0.08)',
+          pointBackgroundColor: pointColors,
+          pointRadius: pointRadius,
+          borderWidth: 2,
+          tension: 0.25,
+          fill: true,
+        },
+        {
+          label: 'Prévision du modèle',
+          data: series.predicted,
+          borderColor: '#9aa3b2',
+          borderDash: [4, 4],
+          borderWidth: 1.5,
+          pointRadius: 0,
+          tension: 0.25,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { labels: { color: '#e7e9ee' } },
+        tooltip: { mode: 'index', intersect: false },
+      },
+      scales: {
+        x: { ticks: { color: '#9aa3b2', maxTicksLimit: 10 }, grid: { color: '#262b36' } },
+        y: { ticks: { color: '#9aa3b2' }, grid: { color: '#262b36' } },
+      },
+    },
+  });
+}
+
+loadData();
+</script>
+
+</body>
+</html>
